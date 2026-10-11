@@ -116,8 +116,8 @@ fn rejects_non_interleaved_scans() {
 }
 
 #[test]
-fn rejects_dimensions_not_aligned_to_mcus() {
-    for (width, height) in [(24, 16), (32, 12), (8, 8), (33, 17)] {
+fn rejects_dimensions_not_aligned_to_blocks() {
+    for (width, height) in [(20, 16), (32, 12), (8, 4), (33, 17)] {
         let jpeg = encode_esp32_like(&RgbImage::from_pixel(width, height, Rgb([10, 20, 30])), 90);
 
         assert_eq!(

@@ -26,7 +26,7 @@ Only what the ESP32 camera produces, everything else is rejected with an `Error`
 * baseline JPEG, 8 bit precision, Huffman coding
 * YCbCr with 4:2:2 chroma subsampling in one interleaved scan
 * no restart intervals
-* width a multiple of 16, height a multiple of 8
+* width and height multiples of 8, so portrait formats like 1080x1920 work as well
 
 ## Tests
 

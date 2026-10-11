@@ -5,7 +5,7 @@
 //! 16x8 pixel MCU are kept in memory, the image is never decoded as a whole.
 //!
 //! Only the JPEG flavour of the ESP32 camera is supported: baseline, 8 bit, YCbCr 4:2:2,
-//! no restart intervals, width a multiple of 16 and height a multiple of 8.
+//! no restart intervals, width and height multiples of 8.
 //! Everything else is rejected with an [`Error`].
 //!
 //! ```no_run
@@ -21,6 +21,7 @@
 //! ```
 
 #![no_std]
+#![forbid(unsafe_code)]
 
 mod bitreader;
 mod color;
@@ -115,19 +116,24 @@ impl<'a> Blocks<'a> {
         u32::from(self.columns()) * u32::from(self.rows())
     }
 
-    fn decode_next_mcu(&mut self) -> Result<(), Error> {
+    fn decode_mcu_starting_at(&mut self, column: u16, row: u16) -> Result<(), Error> {
         self.decoder.decode(&mut self.mcu)?;
-        let is_last_mcu = self.next_block + u32::from(BLOCKS_PER_MCU) == self.block_count();
+        let is_last_mcu = row + 1 == self.rows() && column + BLOCKS_PER_MCU >= self.columns();
         if is_last_mcu {
             self.decoder.expect_end_of_image()?;
         }
         Ok(())
     }
 
-    fn block_from_mcu(&self, block_index: u32) -> Block {
+    fn block_position(&self, block_index: u32) -> (u16, u16) {
         let columns = u32::from(self.columns());
-        let column = (block_index % columns) as u16;
-        let row = (block_index / columns) as u16;
+        (
+            (block_index % columns) as u16,
+            (block_index / columns) as u16,
+        )
+    }
+
+    fn block_from_mcu(&self, column: u16, row: u16) -> Block {
         let mcu_half = usize::from(column % BLOCKS_PER_MCU);
         let mut block = Block {
             column,
@@ -154,12 +160,13 @@ impl Iterator for Blocks<'_> {
             self.finished = true;
             return None;
         }
-        let starts_new_mcu = self.next_block.is_multiple_of(u32::from(BLOCKS_PER_MCU));
-        if starts_new_mcu && let Err(error) = self.decode_next_mcu() {
+        let (column, row) = self.block_position(self.next_block);
+        let starts_new_mcu = column.is_multiple_of(BLOCKS_PER_MCU);
+        if starts_new_mcu && let Err(error) = self.decode_mcu_starting_at(column, row) {
             self.finished = true;
             return Some(Err(error));
         }
-        let block = self.block_from_mcu(self.next_block);
+        let block = self.block_from_mcu(column, row);
         self.next_block += 1;
         Some(Ok(block))
     }

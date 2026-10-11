@@ -3,7 +3,7 @@ use core::fmt;
 /// Everything that can go wrong while decoding.
 ///
 /// Only the JPEG flavour produced by the ESP32 camera driver is supported:
-/// baseline, 8 bit, YCbCr 4:2:2, no restart intervals, dimensions being a multiple of 16x8.
+/// baseline, 8 bit, YCbCr 4:2:2, no restart intervals, width and height being multiples of 8.
 /// Anything else results in one of the `Unsupported*` variants.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -101,7 +101,7 @@ impl fmt::Display for Error {
             ),
             Error::UnsupportedDimensions { width, height } => write!(
                 f,
-                "unsupported image size {width}x{height}, width must be a multiple of 16 and height a multiple of 8"
+                "unsupported image size {width}x{height}, width and height must be non-zero multiples of 8"
             ),
             Error::UnsupportedRestartInterval { interval } => {
                 write!(

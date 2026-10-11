@@ -1,5 +1,5 @@
-use crate::Error;
 use crate::huffman::{AcTable, DcTable, HuffmanTable};
+use crate::{BLOCK_SIZE, Error};
 
 const MARKER_PREFIX: u8 = 0xFF;
 const START_OF_IMAGE: u8 = 0xD8;
@@ -26,7 +26,6 @@ const ZERO_RUN_LENGTH: u8 = 0xF0;
 const END_OF_BLOCK: u8 = 0x00;
 
 pub(crate) const MCU_WIDTH: u16 = 16;
-const MCU_HEIGHT: u16 = 8;
 
 #[derive(Clone, Copy, Default)]
 pub(crate) struct ComponentTables {
@@ -265,8 +264,8 @@ fn parse_frame(segment: &mut Segment<'_>) -> Result<Frame, Error> {
 
     if width == 0
         || height == 0
-        || !width.is_multiple_of(MCU_WIDTH)
-        || !height.is_multiple_of(MCU_HEIGHT)
+        || !width.is_multiple_of(BLOCK_SIZE)
+        || !height.is_multiple_of(BLOCK_SIZE)
     {
         return Err(Error::UnsupportedDimensions { width, height });
     }

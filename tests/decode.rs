@@ -165,3 +165,45 @@ fn ignores_application_and_comment_segments() {
         decode_blocks(&jpeg).unwrap()
     );
 }
+
+#[test]
+fn decodes_widths_ending_with_half_an_mcu() {
+    let wide_gradient = gradient(1080, 16);
+    for width in [8, 24, 1080] {
+        let source = image::imageops::crop_imm(&wide_gradient, 0, 0, width, 16).to_image();
+        let jpeg = encode_esp32_like(&source, 90);
+        let reference = image::load_from_memory(&jpeg).unwrap().to_rgb8();
+        let blocks = decode_blocks(&jpeg).unwrap();
+
+        let positions: Vec<_> = blocks
+            .iter()
+            .map(|block| (block.column, block.row))
+            .collect();
+        let columns = (width / 8) as u16;
+        let expected: Vec<_> = (0..2)
+            .flat_map(|row| (0..columns).map(move |column| (column, row)))
+            .collect();
+        assert_eq!(positions, expected, "width {width}");
+
+        let difference = difference(&assemble(&blocks, width, 16), &reference);
+        assert!(
+            difference.mean < 0.5,
+            "width {width}: mean difference {}",
+            difference.mean
+        );
+        assert!(
+            difference.max <= 4,
+            "width {width}: max difference {}",
+            difference.max
+        );
+    }
+}
+
+#[test]
+fn half_mcu_at_the_end_still_requires_end_of_image() {
+    let jpeg = encode_esp32_like(&gradient(24, 16), 90);
+    let without_end_of_image = &jpeg[..jpeg.len() - 2];
+
+    let result: Result<Vec<_>, _> = Blocks::new(without_end_of_image).unwrap().collect();
+    assert_eq!(result, Err(jpegblocks::Error::MissingEndOfImage));
+}
