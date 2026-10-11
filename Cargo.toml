@@ -2,5 +2,12 @@
 name = "jpegblocks"
 version = "0.1.0"
 edition = "2024"
+description = "Minimal-memory, block-by-block decoder for the baseline 4:2:2 JPEGs produced by ESP32 cameras"
+license = "MIT OR Apache-2.0"
+readme = "README.md"
 
 [dependencies]
+
+[dev-dependencies]
+image = { version = "0.25.10", default-features = false, features = ["jpeg"] }
+jpeg-encoder = "0.7.1"
