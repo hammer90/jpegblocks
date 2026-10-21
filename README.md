@@ -14,10 +14,23 @@ for block in jpegblocks::Blocks::new(&jpeg)? {
 }
 ```
 
+`YCbCrBlocks` yields the same blocks without the RGB conversion, in the YCbCr 4:2:2 color space
+the JPEG stores, e.g. for a CNN working directly on it:
+
+```rust
+for block in jpegblocks::YCbCrBlocks::new(&jpeg)? {
+    let block = block?;
+    // block.luma:        8x8 Y samples in row major order
+    // block.blue_chroma: 4x8 Cb samples (4 per row), each one shared by two adjacent pixels
+    // block.red_chroma:  4x8 Cr samples, same layout
+    // block.to_rgb():    the Block that Blocks yields
+}
+```
+
 ## Memory
 
 * Decoder state including all tables and the samples of the current 16x8 pixel MCU: ~1.4 KiB
-* Each yielded `Block`: ~200 bytes
+* Each yielded `Block`: ~200 bytes, each `YCbCrBlock`: ~136 bytes
 
 ## Supported images
 

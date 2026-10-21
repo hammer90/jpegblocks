@@ -4,13 +4,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-`jpegblocks` is a `#![no_std]`, `#![forbid(unsafe_code)]`, allocation-free streaming JPEG decoder for ESP32 camera images. `Blocks::new(&jpeg)` parses the header, then the iterator yields one `Block` (8x8 RGB pixels plus block position) at a time in raster order. Nothing beyond the current 16x8 MCU is ever kept in memory, so the README memory figures (~1.4 KiB decoder state, ~200 bytes per `Block`) are a design constraint: don't add lookup tables, buffers or other state without a good reason.
+`jpegblocks` is a `#![no_std]`, `#![forbid(unsafe_code)]`, allocation-free streaming JPEG decoder for ESP32 camera images. `Blocks::new(&jpeg)` parses the header, then the iterator yields one `Block` (8x8 RGB pixels plus block position) at a time in raster order. `YCbCrBlocks::new(&jpeg)` yields the same blocks as `YCbCrBlock` (8x8 luma plus the 4x8 Cb and Cr samples of the 4:2:2 image) without the RGB conversion. Nothing beyond the current 16x8 MCU is ever kept in memory, so the README memory figures (~1.4 KiB decoder state, ~200 bytes per `Block`, ~136 bytes per `YCbCrBlock`) are a design constraint: don't add lookup tables, buffers or other state without a good reason.
 
 ## Commands
 
 ```sh
 cargo test                       # all integration tests + doctest
-cargo test --test errors         # one test file (decode | errors)
+cargo test --test errors         # one test file (decode | errors | ycbcr)
 cargo test decodes_uniform       # tests whose name contains the filter
 cargo clippy --all-targets
 ```
@@ -30,9 +30,9 @@ Data flows `header` → `bitreader` → `huffman` → `decoder` → `idct` → `
 - `huffman.rs`: canonical Huffman decoding using only per-length max-code/offset arrays (no lookup tables, to save memory). `DcTable`/`AcTable` are const-generic sizes.
 - `decoder.rs`: `McuDecoder` decodes one MCU = 4 blocks in the order Y0, Y1, Cb, Cr (`MCU_BLOCK_COMPONENTS`), dequantizes, de-zigzags and runs the IDCT into `Mcu`. It also checks for the EOI marker after the last MCU.
 - `idct.rs`: integer port of libjpeg's "islow" IDCT (`jidctint.c`).
-- `color.rs`: converts one luma block plus the matching left or right half of the 4:2:2 chroma blocks to RGB (fixed-point JFIF coefficients).
-- `lib.rs`: the `Blocks` iterator decodes a new MCU whenever the block column is even, then emits its two blocks. If the width is an odd number of blocks (a multiple of 8 but not 16), the right half of the last MCU in each row is decoded and discarded. EOI is verified after the final MCU even in that case. After the first error the iterator is fused/finished.
+- `color.rs`: converts one luma block plus the matching 4x8 left or right half of the 4:2:2 chroma blocks to RGB (fixed-point JFIF coefficients).
+- `lib.rs`: the `YCbCrBlocks` iterator decodes a new MCU whenever the block column is even, then emits its two blocks, each with its half of the chroma blocks. `Blocks` wraps `YCbCrBlocks` and converts every block with `YCbCrBlock::to_rgb`. If the width is an odd number of blocks (a multiple of 8 but not 16), the right half of the last MCU in each row is decoded and discarded. EOI is verified after the final MCU even in that case. After the first error the iterator is fused/finished.
 
 ## Tests
 
-Test JPEGs are generated at test time, nothing is checked in (`assets/` is empty). `tests/common/mod.rs` provides `encode_esp32_like` (4:2:2 via `jpeg-encoder`), `gradient`, `assemble` (blocks → image), `difference`, and `split_segments`/`join_segments` for crafting malformed files. The `image` crate is the reference decoder and also produces 4:4:4 JPEGs that must be rejected.
+Test JPEGs are generated at test time, nothing is checked in (`assets/` is empty). `tests/common/mod.rs` provides `encode_esp32_like` (4:2:2 via `jpeg-encoder`), `gradient`, `decode_blocks`/`decode_ycbcr_blocks`, `rgb_to_ycbcr` (float JFIF reference), `assemble` (blocks → image), `difference`, and `split_segments`/`join_segments` for crafting malformed files. The `image` crate is the reference decoder and also produces 4:4:4 JPEGs that must be rejected.

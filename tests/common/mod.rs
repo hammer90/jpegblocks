@@ -2,7 +2,7 @@
 
 use image::{Rgb, RgbImage};
 use jpeg_encoder::{ColorType, Encoder, SamplingFactor};
-use jpegblocks::{Block, Blocks, Error};
+use jpegblocks::{Block, Blocks, Error, YCbCrBlock, YCbCrBlocks};
 
 /// Encodes like the ESP32 camera: baseline YCbCr 4:2:2 with the standard Huffman tables.
 pub fn encode_esp32_like(image: &RgbImage, quality: u8) -> Vec<u8> {
@@ -41,6 +41,20 @@ pub fn gradient(width: u32, height: u32) -> RgbImage {
 
 pub fn decode_blocks(jpeg: &[u8]) -> Result<Vec<Block>, Error> {
     Blocks::new(jpeg)?.collect()
+}
+
+pub fn decode_ycbcr_blocks(jpeg: &[u8]) -> Result<Vec<YCbCrBlock>, Error> {
+    YCbCrBlocks::new(jpeg)?.collect()
+}
+
+/// JFIF RGB to YCbCr, the color space the JPEG stores.
+pub fn rgb_to_ycbcr([red, green, blue]: [u8; 3]) -> [f64; 3] {
+    let (red, green, blue) = (f64::from(red), f64::from(green), f64::from(blue));
+    [
+        0.299 * red + 0.587 * green + 0.114 * blue,
+        128.0 - 0.168_736 * red - 0.331_264 * green + 0.5 * blue,
+        128.0 + 0.5 * red - 0.418_688 * green - 0.081_312 * blue,
+    ]
 }
 
 pub fn assemble(blocks: &[Block], width: u32, height: u32) -> RgbImage {

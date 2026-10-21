@@ -1,8 +1,10 @@
 //! Streaming decoder for the JPEG images produced by the ESP32 camera driver.
 //!
 //! [`Blocks`] iterates over the 8x8 pixel blocks of an image in raster order and converts
-//! each of them to RGB. Besides the decoder state (about 1.3 KiB) only the samples of a single
-//! 16x8 pixel MCU are kept in memory, the image is never decoded as a whole.
+//! each of them to RGB. [`YCbCrBlocks`] yields the same blocks without the conversion, as the
+//! luma and the horizontally subsampled chroma samples stored in the JPEG. Besides the decoder
+//! state (about 1.3 KiB) only the samples of a single 16x8 pixel MCU are kept in memory, the
+//! image is never decoded as a whole.
 //!
 //! Only the JPEG flavour of the ESP32 camera is supported: baseline, 8 bit, YCbCr 4:2:2,
 //! no restart intervals, width and height multiples of 8.
@@ -40,7 +42,10 @@ use header::{MCU_WIDTH, parse_header};
 pub use error::Error;
 
 pub const BLOCK_SIZE: u16 = 8;
+/// Width of the chroma part of a [`YCbCrBlock`]: 4:2:2 has half the horizontal resolution.
+pub const CHROMA_BLOCK_WIDTH: u16 = BLOCK_SIZE / 2;
 const BLOCKS_PER_MCU: u16 = MCU_WIDTH / BLOCK_SIZE;
+const CHROMA_SAMPLES: usize = (BLOCK_SIZE * CHROMA_BLOCK_WIDTH) as usize;
 
 /// One 8x8 pixel block of the image.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -67,10 +72,109 @@ impl Block {
     }
 }
 
-/// Iterator over all 8x8 pixel blocks of a JPEG image in raster order.
+/// One 8x8 pixel block of the image as stored in the JPEG: JFIF YCbCr with 4:2:2 chroma
+/// subsampling, so there are 8x8 luma samples but only 4x8 samples of each chroma channel.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct YCbCrBlock {
+    /// Horizontal index of the block, counted in blocks.
+    pub column: u16,
+    /// Vertical index of the block, counted in blocks.
+    pub row: u16,
+    /// Set for the first block of every block row, i.e. a line break happened before it.
+    pub starts_new_row: bool,
+    /// Luma (Y) of the 8x8 pixels in row major order.
+    pub luma: [u8; 64],
+    /// Blue difference chroma (Cb), 8 rows of 4 samples in row major order. Sample
+    /// `row * 4 + column` belongs to the two pixels `row * 8 + 2 * column` and the one right of it.
+    pub blue_chroma: [u8; CHROMA_SAMPLES],
+    /// Red difference chroma (Cr), same layout as `blue_chroma`.
+    pub red_chroma: [u8; CHROMA_SAMPLES],
+}
+
+impl YCbCrBlock {
+    /// Horizontal pixel position of the top left corner.
+    pub fn x(&self) -> u16 {
+        self.column * BLOCK_SIZE
+    }
+
+    /// Vertical pixel position of the top left corner.
+    pub fn y(&self) -> u16 {
+        self.row * BLOCK_SIZE
+    }
+
+    /// Converts to RGB, exactly like [`Blocks`] does: every chroma sample is used for both of
+    /// its pixels.
+    pub fn to_rgb(&self) -> Block {
+        let mut block = Block {
+            column: self.column,
+            row: self.row,
+            starts_new_row: self.starts_new_row,
+            pixels: [[0; 3]; 64],
+        };
+        color::ycbcr_422_to_rgb(
+            &self.luma,
+            &self.blue_chroma,
+            &self.red_chroma,
+            &mut block.pixels,
+        );
+        block
+    }
+}
+
+/// Iterator over all 8x8 pixel blocks of a JPEG image in raster order, converted to RGB.
 ///
 /// After the first error the iterator is exhausted.
 pub struct Blocks<'a> {
+    blocks: YCbCrBlocks<'a>,
+}
+
+impl<'a> Blocks<'a> {
+    /// Parses the JPEG header, the entropy coded data is decoded lazily while iterating.
+    pub fn new(jpeg: &'a [u8]) -> Result<Self, Error> {
+        Ok(Self {
+            blocks: YCbCrBlocks::new(jpeg)?,
+        })
+    }
+
+    pub fn width(&self) -> u16 {
+        self.blocks.width()
+    }
+
+    pub fn height(&self) -> u16 {
+        self.blocks.height()
+    }
+
+    /// Number of blocks per block row.
+    pub fn columns(&self) -> u16 {
+        self.blocks.columns()
+    }
+
+    /// Number of block rows.
+    pub fn rows(&self) -> u16 {
+        self.blocks.rows()
+    }
+}
+
+impl Iterator for Blocks<'_> {
+    type Item = Result<Block, Error>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let block = self.blocks.next()?;
+        Some(block.map(|block| block.to_rgb()))
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.blocks.size_hint()
+    }
+}
+
+impl FusedIterator for Blocks<'_> {}
+
+/// Iterator over all 8x8 pixel blocks of a JPEG image in raster order, in the YCbCr 4:2:2 color
+/// space of the JPEG. Saves the RGB conversion, e.g. for a model working on YCbCr directly.
+///
+/// After the first error the iterator is exhausted.
+pub struct YCbCrBlocks<'a> {
     width: u16,
     height: u16,
     decoder: McuDecoder<'a>,
@@ -79,7 +183,7 @@ pub struct Blocks<'a> {
     finished: bool,
 }
 
-impl<'a> Blocks<'a> {
+impl<'a> YCbCrBlocks<'a> {
     /// Parses the JPEG header, the entropy coded data is decoded lazily while iterating.
     pub fn new(jpeg: &'a [u8]) -> Result<Self, Error> {
         let header = parse_header(jpeg)?;
@@ -133,27 +237,34 @@ impl<'a> Blocks<'a> {
         )
     }
 
-    fn block_from_mcu(&self, column: u16, row: u16) -> Block {
+    fn block_from_mcu(&self, column: u16, row: u16) -> YCbCrBlock {
         let mcu_half = usize::from(column % BLOCKS_PER_MCU);
-        let mut block = Block {
+        let chroma_column_offset = mcu_half * usize::from(CHROMA_BLOCK_WIDTH);
+        YCbCrBlock {
             column,
             row,
             starts_new_row: column == 0,
-            pixels: [[0; 3]; 64],
-        };
-        color::ycbcr_422_to_rgb(
-            &self.mcu.luma[mcu_half],
-            &self.mcu.blue_chroma,
-            &self.mcu.red_chroma,
-            mcu_half * usize::from(BLOCK_SIZE / BLOCKS_PER_MCU),
-            &mut block.pixels,
-        );
-        block
+            luma: self.mcu.luma[mcu_half],
+            blue_chroma: chroma_half(&self.mcu.blue_chroma, chroma_column_offset),
+            red_chroma: chroma_half(&self.mcu.red_chroma, chroma_column_offset),
+        }
     }
 }
 
-impl Iterator for Blocks<'_> {
-    type Item = Result<Block, Error>;
+/// The left or right 4x8 half of an 8x8 chroma block.
+fn chroma_half(chroma: &[u8; 64], column_offset: usize) -> [u8; CHROMA_SAMPLES] {
+    let width = usize::from(CHROMA_BLOCK_WIDTH);
+    let block_size = usize::from(BLOCK_SIZE);
+    let mut half = [0; CHROMA_SAMPLES];
+    for (row, samples) in half.chunks_exact_mut(width).enumerate() {
+        let start = row * block_size + column_offset;
+        samples.copy_from_slice(&chroma[start..start + width]);
+    }
+    half
+}
+
+impl Iterator for YCbCrBlocks<'_> {
+    type Item = Result<YCbCrBlock, Error>;
 
     fn next(&mut self) -> Option<Self::Item> {
         if self.finished || self.next_block >= self.block_count() {
@@ -180,4 +291,4 @@ impl Iterator for Blocks<'_> {
     }
 }
 
-impl FusedIterator for Blocks<'_> {}
+impl FusedIterator for YCbCrBlocks<'_> {}

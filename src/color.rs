@@ -5,18 +5,17 @@ const CB_TO_GREEN: i32 = 22_554;
 const CR_TO_GREEN: i32 = 46_802;
 const CB_TO_BLUE: i32 = 116_130;
 
-/// Converts one 8x8 luma block plus the matching half of the horizontally subsampled
-/// chroma blocks (JFIF YCbCr) into RGB pixels.
+/// Converts one 8x8 luma block plus the matching 4x8 horizontally subsampled chroma samples
+/// (JFIF YCbCr) into RGB pixels.
 pub(crate) fn ycbcr_422_to_rgb(
     luma: &[u8; 64],
-    blue_chroma: &[u8; 64],
-    red_chroma: &[u8; 64],
-    chroma_column_offset: usize,
+    blue_chroma: &[u8; 32],
+    red_chroma: &[u8; 32],
     pixels: &mut [[u8; 3]; 64],
 ) {
     for row in 0..8 {
         for chroma_column in 0..4 {
-            let chroma_index = row * 8 + chroma_column_offset + chroma_column;
+            let chroma_index = row * 4 + chroma_column;
             let blue_difference = i32::from(blue_chroma[chroma_index]) - 128;
             let red_difference = i32::from(red_chroma[chroma_index]) - 128;
             let red_offset = (CR_TO_RED * red_difference + ROUNDING) >> FRACTION_BITS;
