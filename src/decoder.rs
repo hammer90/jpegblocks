@@ -1,14 +1,14 @@
-use crate::Error;
 use crate::bitreader::BitReader;
 use crate::header::{ComponentTables, Tables};
 use crate::idct::inverse_dct;
+use crate::{DctMcu, Error};
 
 const END_OF_IMAGE: u8 = 0xD9;
 const ZERO_RUN_LENGTH: u8 = 0xF0;
 const ZERO_RUN: usize = 16;
 
 /// Maps the zigzag index of a coefficient to its natural (row major) index.
-const ZIGZAG_TO_NATURAL: [usize; 64] = [
+pub(crate) const ZIGZAG_TO_NATURAL: [usize; 64] = [
     0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20,
     13, 6, 7, 14, 21, 28, 35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58, 59,
     52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63,
@@ -60,8 +60,20 @@ impl<'a> McuDecoder<'a> {
     pub(crate) fn decode(&mut self, mcu: &mut Mcu) -> Result<(), Error> {
         for (block_index, component) in MCU_BLOCK_COMPONENTS.into_iter().enumerate() {
             let mut coefficients = [0; 64];
-            self.decode_coefficients(component, &mut coefficients)?;
+            self.decode_coefficients(component, |index, value| {
+                coefficients[ZIGZAG_TO_NATURAL[index]] = value;
+            })?;
             inverse_dct(&coefficients, mcu.block_mut(block_index));
+        }
+        Ok(())
+    }
+
+    /// Like [`McuDecoder::decode`], but stops before the IDCT. All blocks of `mcu` must be
+    /// [`DctBlock::ZERO`], only the coefficients that are not 0 are written.
+    pub(crate) fn decode_dct(&mut self, mcu: &mut DctMcu) -> Result<(), Error> {
+        for (block_index, component) in MCU_BLOCK_COMPONENTS.into_iter().enumerate() {
+            let block = mcu.block_mut(block_index);
+            self.decode_coefficients(component, |index, value| block.set(index, value))?;
         }
         Ok(())
     }
@@ -73,10 +85,13 @@ impl<'a> McuDecoder<'a> {
         }
     }
 
+    /// Decodes one block and passes every coefficient stored in the file to `store`, dequantized
+    /// and with its zigzag index (below 64, ascending). The DC coefficient always comes first,
+    /// the other ones are left out where the file has a run of zeros.
     fn decode_coefficients(
         &mut self,
         component: usize,
-        coefficients: &mut [i32; 64],
+        mut store: impl FnMut(usize, i32),
     ) -> Result<(), Error> {
         let ComponentTables {
             quantization,
@@ -90,7 +105,7 @@ impl<'a> McuDecoder<'a> {
         let dc_difference = reader.receive_extended(dc_category)? as i16;
         let dc_prediction = &mut self.dc_predictions[component];
         *dc_prediction = dc_prediction.saturating_add(dc_difference);
-        coefficients[0] = i32::from(*dc_prediction) * i32::from(quantization[0]);
+        store(0, i32::from(*dc_prediction) * i32::from(quantization[0]));
 
         let ac_table = &self.tables.ac[ac];
         let mut index = 1;
@@ -109,7 +124,7 @@ impl<'a> McuDecoder<'a> {
                 return Err(Error::CorruptEntropyData);
             }
             let value = reader.receive_extended(category)?;
-            coefficients[ZIGZAG_TO_NATURAL[index]] = value * i32::from(quantization[index]);
+            store(index, value * i32::from(quantization[index]));
             index += 1;
         }
         Ok(())

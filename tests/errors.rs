@@ -154,6 +154,8 @@ fn every_truncation_fails_with_error() {
                 "length {length}: {error:?}"
             );
         }
+        // The same MCUs are decoded the same way, only the inverse DCT is left out.
+        assert_eq!(decode_dct_mcus(truncated).unwrap_err(), error);
     }
 }
 
@@ -170,6 +172,7 @@ fn corrupt_data_never_panics() {
             corrupted[position] = random.next().unwrap() as u8;
         }
         let _ = decode_blocks(&corrupted);
+        let _ = decode_dct_mcus(&corrupted);
     }
 }
 

@@ -2,7 +2,7 @@
 name = "jpegblocks"
 version = "0.1.0"
 edition = "2024"
-description = "Streaming no_std decoder yielding the 8x8 RGB or YCbCr blocks of ESP32 camera JPEGs"
+description = "Streaming no_std decoder yielding the 8x8 RGB or YCbCr blocks or the DCT coefficients of ESP32 camera JPEGs"
 license = "MIT OR Apache-2.0"
 readme = "README.md"
 categories = ["embedded", "multimedia::images", "no-std"]

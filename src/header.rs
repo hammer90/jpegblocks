@@ -25,8 +25,6 @@ const MAX_AC_CATEGORY: u8 = 10;
 const ZERO_RUN_LENGTH: u8 = 0xF0;
 const END_OF_BLOCK: u8 = 0x00;
 
-pub(crate) const MCU_WIDTH: u16 = 16;
-
 #[derive(Clone, Copy, Default)]
 pub(crate) struct ComponentTables {
     pub(crate) quantization: usize,

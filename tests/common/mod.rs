@@ -2,7 +2,7 @@
 
 use image::{Rgb, RgbImage};
 use jpeg_encoder::{ColorType, Encoder, SamplingFactor};
-use jpegblocks::{Block, Blocks, Error, YCbCrBlock, YCbCrBlocks};
+use jpegblocks::{Block, Blocks, DctMcu, DctMcus, Error, YCbCrBlock, YCbCrBlocks};
 
 /// Encodes like the ESP32 camera: baseline YCbCr 4:2:2 with the standard Huffman tables.
 pub fn encode_esp32_like(image: &RgbImage, quality: u8) -> Vec<u8> {
@@ -45,6 +45,10 @@ pub fn decode_blocks(jpeg: &[u8]) -> Result<Vec<Block>, Error> {
 
 pub fn decode_ycbcr_blocks(jpeg: &[u8]) -> Result<Vec<YCbCrBlock>, Error> {
     YCbCrBlocks::new(jpeg)?.collect()
+}
+
+pub fn decode_dct_mcus(jpeg: &[u8]) -> Result<Vec<DctMcu>, Error> {
+    DctMcus::new(jpeg)?.collect()
 }
 
 /// JFIF RGB to YCbCr, the color space the JPEG stores.
