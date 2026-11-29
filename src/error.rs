@@ -56,6 +56,8 @@ pub enum Error {
     MissingScan,
     CorruptEntropyData,
     MissingEndOfImage,
+    /// Allocating the Huffman lookup tables failed, only possible with `HeapLookup`.
+    OutOfMemory,
 }
 
 impl fmt::Display for Error {
@@ -134,6 +136,7 @@ impl fmt::Display for Error {
             Error::MissingEndOfImage => {
                 write!(f, "image data is not followed by an end-of-image marker")
             }
+            Error::OutOfMemory => write!(f, "out of memory for the Huffman lookup tables"),
         }
     }
 }

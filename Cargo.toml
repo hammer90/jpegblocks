@@ -7,6 +7,11 @@ license = "MIT OR Apache-2.0"
 readme = "README.md"
 categories = ["embedded", "multimedia::images", "no-std"]
 
+[features]
+# Provides `HeapLookup`, Huffman lookup tables on the heap. Uses the `alloc` crate, so it needs a
+# global allocator.
+alloc = []
+
 [dependencies]
 
 [dev-dependencies]

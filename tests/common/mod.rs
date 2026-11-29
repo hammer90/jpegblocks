@@ -128,3 +128,18 @@ pub fn join_segments<'a>(segments: impl IntoIterator<Item = &'a [u8]>) -> Vec<u8
     }
     jpeg
 }
+
+/// Gradient plus deterministic noise, so that the entropy coded data uses plenty of different
+/// Huffman codes, long ones included.
+pub fn noisy(width: u32, height: u32, seed: u32) -> RgbImage {
+    let base = gradient(width, height);
+    let mut state = seed;
+    RgbImage::from_fn(width, height, |x, y| {
+        let Rgb(pixel) = *base.get_pixel(x, y);
+        Rgb(pixel.map(|channel| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let noise = (state >> 24) as i32 % 64 - 32;
+            (i32::from(channel) + noise).clamp(0, 255) as u8
+        }))
+    })
+}

@@ -1,4 +1,5 @@
 use crate::huffman::{AcTable, DcTable, HuffmanTable};
+use crate::lookup::HuffmanLookup;
 use crate::{BLOCK_SIZE, Error};
 
 const MARKER_PREFIX: u8 = 0xFF;
@@ -33,15 +34,14 @@ pub(crate) struct ComponentTables {
 }
 
 /// Quantization tables are stored in zigzag order, exactly as they appear in the file.
-#[derive(Clone)]
-pub(crate) struct Tables {
+pub(crate) struct Tables<L: HuffmanLookup> {
     pub(crate) quantization: [[u8; 64]; TABLE_COUNT],
-    pub(crate) dc: [DcTable; TABLE_COUNT],
-    pub(crate) ac: [AcTable; TABLE_COUNT],
+    pub(crate) dc: [DcTable<L::Table>; TABLE_COUNT],
+    pub(crate) ac: [AcTable<L::Table>; TABLE_COUNT],
     pub(crate) components: [ComponentTables; COMPONENT_COUNT],
 }
 
-impl Default for Tables {
+impl<L: HuffmanLookup> Default for Tables<L> {
     fn default() -> Self {
         Self {
             quantization: [[0; 64]; TABLE_COUNT],
@@ -52,10 +52,10 @@ impl Default for Tables {
     }
 }
 
-pub(crate) struct Header {
+pub(crate) struct Header<L: HuffmanLookup> {
     pub(crate) width: u16,
     pub(crate) height: u16,
-    pub(crate) tables: Tables,
+    pub(crate) tables: Tables<L>,
     pub(crate) entropy_data_offset: usize,
 }
 
@@ -78,7 +78,7 @@ struct DefinedTables {
     ac: [bool; TABLE_COUNT],
 }
 
-pub(crate) fn parse_header(data: &[u8]) -> Result<Header, Error> {
+pub(crate) fn parse_header<L: HuffmanLookup>(data: &[u8]) -> Result<Header<L>, Error> {
     if data.get(..2) != Some(&[MARKER_PREFIX, START_OF_IMAGE]) {
         return Err(Error::NotAJpeg);
     }
@@ -274,9 +274,9 @@ fn parse_frame(segment: &mut Segment<'_>) -> Result<Frame, Error> {
     })
 }
 
-fn parse_quantization_tables(
+fn parse_quantization_tables<L: HuffmanLookup>(
     segment: &mut Segment<'_>,
-    tables: &mut Tables,
+    tables: &mut Tables<L>,
     defined: &mut DefinedTables,
 ) -> Result<(), Error> {
     while !segment.is_empty() {
@@ -295,9 +295,9 @@ fn parse_quantization_tables(
     Ok(())
 }
 
-fn parse_huffman_tables(
+fn parse_huffman_tables<L: HuffmanLookup>(
     segment: &mut Segment<'_>,
-    tables: &mut Tables,
+    tables: &mut Tables<L>,
     defined: &mut DefinedTables,
 ) -> Result<(), Error> {
     const DC_CLASS: u8 = 0;

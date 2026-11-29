@@ -64,6 +64,50 @@ for mcu in jpegblocks::DctMcus::new(&jpeg)? {
 * Decoder state including all tables and the samples of the current 16x8 pixel MCU: ~1.4 KiB,
   for `DctMcus`, which does not keep an MCU, ~1.1 KiB
 * Each yielded `Block`: ~200 bytes, each `YCbCrBlock`: ~136 bytes, each `DctMcu`: ~528 bytes
+* Optional Huffman lookup tables: 2 KiB more, see below
+
+## Lookup tables
+
+`new` decodes the Huffman codes by comparing them with the largest code of every code length,
+which needs no lookup tables. `with_lookup` adds a lookup table to each of the four Huffman tables,
+which decodes all codes up to 8 bits (nearly all of them in a camera image) with a single access.
+It costs 2 KiB in total (4 x 256 entries of 2 bytes) and is built once per image when the header
+is parsed. The lookup is a type parameter of the iterators, so the choice is explicit and costs
+nothing at runtime:
+
+| Lookup                 | Where the 2 KiB live                                  | Iterator type             |
+|------------------------|-------------------------------------------------------|---------------------------|
+| `NoLookup` (`new`)     | no lookup tables                                      | `Blocks<'_>`              |
+| `StackLookup`          | inside the iterator, so usually on the stack          | `Blocks<'_, StackLookup>` |
+| `HeapLookup` (`alloc`) | on the heap, the iterator only grows by four pointers | `Blocks<'_, HeapLookup>`  |
+
+```rust
+use jpegblocks::{DctMcus, StackLookup};
+
+for mcu in DctMcus::with_lookup(&jpeg, StackLookup)? {
+    let mcu = mcu?;
+}
+```
+
+`HeapLookup` needs the `alloc` feature, as linking the `alloc` crate requires a global allocator:
+
+```toml
+jpegblocks = { version = "0.1", features = ["alloc"] }
+```
+
+A failed allocation is reported as `Error::OutOfMemory` by `with_lookup` instead of aborting.
+`HeapLookup` suits small task stacks, e.g. the 3.5 KiB default of the ESP-IDF main task, where
+2 KiB more in the iterator (and its moves while it is constructed) may not fit.
+
+The `throughput` example compares all of them on the machine it runs on:
+
+```sh
+cargo run --release --example throughput --features alloc
+```
+
+On a desktop x86 CPU the lookup tables speed up a 640x480 image with plenty of detail by about
+30% for `Blocks` and 35% for `DctMcus`, both lookups alike. The gain on an ESP32 is not measured
+yet.
 
 ## Supported images
 

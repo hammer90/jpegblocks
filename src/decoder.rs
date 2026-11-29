@@ -1,6 +1,7 @@
 use crate::bitreader::BitReader;
 use crate::header::{ComponentTables, Tables};
 use crate::idct::inverse_dct;
+use crate::lookup::HuffmanLookup;
 use crate::{DctMcu, Error};
 
 const END_OF_IMAGE: u8 = 0xD9;
@@ -42,14 +43,14 @@ impl Mcu {
     }
 }
 
-pub(crate) struct McuDecoder<'a> {
-    tables: Tables,
+pub(crate) struct McuDecoder<'a, L: HuffmanLookup> {
+    tables: Tables<L>,
     reader: BitReader<'a>,
     dc_predictions: [i16; 3],
 }
 
-impl<'a> McuDecoder<'a> {
-    pub(crate) fn new(tables: Tables, reader: BitReader<'a>) -> Self {
+impl<'a, L: HuffmanLookup> McuDecoder<'a, L> {
+    pub(crate) fn new(tables: Tables<L>, reader: BitReader<'a>) -> Self {
         Self {
             tables,
             reader,

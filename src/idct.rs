@@ -39,8 +39,9 @@ pub(crate) fn inverse_dct(coefficients: &[i32; 64], samples: &mut [u8; 64]) {
         }
     }
 
-    for (input, samples) in workspace.chunks_exact(8).zip(samples.chunks_exact_mut(8)) {
-        let input: [Fixed; 8] = core::array::from_fn(|column| input[column]);
+    let (rows, _) = workspace.as_chunks::<8>();
+    let (sample_rows, _) = samples.as_chunks_mut::<8>();
+    for (&input, samples) in rows.iter().zip(sample_rows) {
         let output = if input[1..].iter().all(|value| value.0 == 0) {
             [descale(input[0], PASS1_BITS + 3); 8]
         } else {

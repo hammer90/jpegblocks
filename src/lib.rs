@@ -5,8 +5,30 @@
 //! luma and the horizontally subsampled chroma samples stored in the JPEG. [`DctMcus`] stops
 //! even earlier: it yields the DCT coefficients of one 16x8 pixel MCU after another, without
 //! the inverse DCT that would turn them into samples. Besides the decoder state (about
-//! 1.3 KiB) only the samples or coefficients of a single MCU are kept in memory, the image is
+//! 1.4 KiB) only the samples or coefficients of a single MCU are kept in memory, the image is
 //! never decoded as a whole.
+//!
+//! # Huffman lookup tables
+//!
+//! `new` decodes the Huffman codes without lookup tables to save memory. `with_lookup` takes
+//! one of the [`HuffmanLookup`] types to add lookup tables (2 KiB in total) that speed up the
+//! entropy decoding, the most expensive part of [`DctMcus`], considerably:
+//!
+//! ```no_run
+//! # fn main() -> Result<(), jpegblocks::Error> {
+//! # let jpeg: &[u8] = &[];
+//! use jpegblocks::{DctMcus, StackLookup};
+//!
+//! // DctMcus<'_, StackLookup>: the lookup tables are part of the iterator.
+//! for mcu in DctMcus::with_lookup(jpeg, StackLookup)? {
+//!     let mcu = mcu?;
+//! }
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! `HeapLookup` allocates the lookup tables on the heap instead, it needs the `alloc` feature
+//! and a global allocator.
 //!
 //! Only the JPEG flavour of the ESP32 camera is supported: baseline, 8 bit, YCbCr 4:2:2,
 //! no restart intervals, width and height multiples of 8.
@@ -27,6 +49,9 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "alloc")]
+extern crate alloc;
+
 mod bitreader;
 mod color;
 mod decoder;
@@ -34,6 +59,7 @@ mod error;
 mod header;
 mod huffman;
 mod idct;
+mod lookup;
 
 use core::iter::FusedIterator;
 
@@ -42,6 +68,9 @@ use decoder::{Mcu, McuDecoder, ZIGZAG_TO_NATURAL};
 use header::parse_header;
 
 pub use error::Error;
+#[cfg(feature = "alloc")]
+pub use lookup::HeapLookup;
+pub use lookup::{HuffmanLookup, NoLookup, StackLookup};
 
 pub const BLOCK_SIZE: u16 = 8;
 /// Width of an MCU in pixels, its height is [`BLOCK_SIZE`]: 4:2:2 interleaves two luma blocks
@@ -130,16 +159,27 @@ impl YCbCrBlock {
 
 /// Iterator over all 8x8 pixel blocks of a JPEG image in raster order, converted to RGB.
 ///
+/// `L` chooses the Huffman lookup tables, see [`HuffmanLookup`].
+///
 /// After the first error the iterator is exhausted.
-pub struct Blocks<'a> {
-    blocks: YCbCrBlocks<'a>,
+pub struct Blocks<'a, L: HuffmanLookup = NoLookup> {
+    blocks: YCbCrBlocks<'a, L>,
 }
 
 impl<'a> Blocks<'a> {
     /// Parses the JPEG header, the entropy coded data is decoded lazily while iterating.
+    /// Without Huffman lookup tables, see [`Blocks::with_lookup`] for those.
     pub fn new(jpeg: &'a [u8]) -> Result<Self, Error> {
+        Self::with_lookup(jpeg, NoLookup)
+    }
+}
+
+impl<'a, L: HuffmanLookup> Blocks<'a, L> {
+    /// Like [`Blocks::new`], with the Huffman lookup tables chosen by `lookup`, e.g.
+    /// [`StackLookup`].
+    pub fn with_lookup(jpeg: &'a [u8], lookup: L) -> Result<Self, Error> {
         Ok(Self {
-            blocks: YCbCrBlocks::new(jpeg)?,
+            blocks: YCbCrBlocks::with_lookup(jpeg, lookup)?,
         })
     }
 
@@ -162,7 +202,7 @@ impl<'a> Blocks<'a> {
     }
 }
 
-impl Iterator for Blocks<'_> {
+impl<L: HuffmanLookup> Iterator for Blocks<'_, L> {
     type Item = Result<Block, Error>;
 
     fn next(&mut self) -> Option<Self::Item> {
@@ -175,16 +215,18 @@ impl Iterator for Blocks<'_> {
     }
 }
 
-impl FusedIterator for Blocks<'_> {}
+impl<L: HuffmanLookup> FusedIterator for Blocks<'_, L> {}
 
 /// Iterator over all 8x8 pixel blocks of a JPEG image in raster order, in the YCbCr 4:2:2 color
 /// space of the JPEG. Saves the RGB conversion, e.g. for a model working on YCbCr directly.
 ///
+/// `L` chooses the Huffman lookup tables, see [`HuffmanLookup`].
+///
 /// After the first error the iterator is exhausted.
-pub struct YCbCrBlocks<'a> {
+pub struct YCbCrBlocks<'a, L: HuffmanLookup = NoLookup> {
     width: u16,
     height: u16,
-    decoder: McuDecoder<'a>,
+    decoder: McuDecoder<'a, L>,
     mcu: Mcu,
     next_block: u32,
     finished: bool,
@@ -192,8 +234,17 @@ pub struct YCbCrBlocks<'a> {
 
 impl<'a> YCbCrBlocks<'a> {
     /// Parses the JPEG header, the entropy coded data is decoded lazily while iterating.
+    /// Without Huffman lookup tables, see [`YCbCrBlocks::with_lookup`] for those.
     pub fn new(jpeg: &'a [u8]) -> Result<Self, Error> {
-        let header = parse_header(jpeg)?;
+        Self::with_lookup(jpeg, NoLookup)
+    }
+}
+
+impl<'a, L: HuffmanLookup> YCbCrBlocks<'a, L> {
+    /// Like [`YCbCrBlocks::new`], with the Huffman lookup tables chosen by `lookup`, e.g.
+    /// [`StackLookup`].
+    pub fn with_lookup(jpeg: &'a [u8], _lookup: L) -> Result<Self, Error> {
+        let header = parse_header::<L>(jpeg)?;
         let reader = BitReader::new(jpeg, header.entropy_data_offset);
         Ok(Self {
             width: header.width,
@@ -270,7 +321,7 @@ fn chroma_half(chroma: &[u8; 64], column_offset: usize) -> [u8; CHROMA_SAMPLES] 
     half
 }
 
-impl Iterator for YCbCrBlocks<'_> {
+impl<L: HuffmanLookup> Iterator for YCbCrBlocks<'_, L> {
     type Item = Result<YCbCrBlock, Error>;
 
     fn next(&mut self) -> Option<Self::Item> {
@@ -298,7 +349,7 @@ impl Iterator for YCbCrBlocks<'_> {
     }
 }
 
-impl FusedIterator for YCbCrBlocks<'_> {}
+impl<L: HuffmanLookup> FusedIterator for YCbCrBlocks<'_, L> {}
 
 /// The DCT coefficients of one 8x8 block of samples, dequantized: an inverse DCT plus 128
 /// gives the samples.
@@ -399,19 +450,30 @@ impl DctMcu {
 /// beyond the image. It is yielded as a whole anyway: the coefficients of its chroma blocks
 /// can't be split, and its right luma block holds whatever the encoder padded the image with.
 ///
+/// `L` chooses the Huffman lookup tables, see [`HuffmanLookup`].
+///
 /// After the first error the iterator is exhausted.
-pub struct DctMcus<'a> {
+pub struct DctMcus<'a, L: HuffmanLookup = NoLookup> {
     width: u16,
     height: u16,
-    decoder: McuDecoder<'a>,
+    decoder: McuDecoder<'a, L>,
     next_mcu: u32,
     finished: bool,
 }
 
 impl<'a> DctMcus<'a> {
     /// Parses the JPEG header, the entropy coded data is decoded lazily while iterating.
+    /// Without Huffman lookup tables, see [`DctMcus::with_lookup`] for those.
     pub fn new(jpeg: &'a [u8]) -> Result<Self, Error> {
-        let header = parse_header(jpeg)?;
+        Self::with_lookup(jpeg, NoLookup)
+    }
+}
+
+impl<'a, L: HuffmanLookup> DctMcus<'a, L> {
+    /// Like [`DctMcus::new`], with the Huffman lookup tables chosen by `lookup`, e.g.
+    /// [`StackLookup`].
+    pub fn with_lookup(jpeg: &'a [u8], _lookup: L) -> Result<Self, Error> {
+        let header = parse_header::<L>(jpeg)?;
         let reader = BitReader::new(jpeg, header.entropy_data_offset);
         Ok(Self {
             width: header.width,
@@ -465,7 +527,7 @@ impl<'a> DctMcus<'a> {
     }
 }
 
-impl Iterator for DctMcus<'_> {
+impl<L: HuffmanLookup> Iterator for DctMcus<'_, L> {
     type Item = Result<DctMcu, Error>;
 
     fn next(&mut self) -> Option<Self::Item> {
@@ -488,4 +550,4 @@ impl Iterator for DctMcus<'_> {
     }
 }
 
-impl FusedIterator for DctMcus<'_> {}
+impl<L: HuffmanLookup> FusedIterator for DctMcus<'_, L> {}
