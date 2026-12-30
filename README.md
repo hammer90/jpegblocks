@@ -28,7 +28,7 @@ for block in jpegblocks::YCbCrBlocks::new(&jpeg)? {
 }
 ```
 
-`DctMcus` stops even earlier and skips the inverse DCT, the most expensive step of the decoding.
+`DctMcus` stops even earlier and skips the inverse DCT, one of the expensive steps of the decoding.
 It yields the dequantized DCT coefficients of one MCU (16x8 pixels) after another, e.g. for a CNN
 that learned to work on the frequencies:
 
@@ -92,7 +92,7 @@ for mcu in DctMcus::with_lookup(&jpeg, StackLookup)? {
 `HeapLookup` needs the `alloc` feature, as linking the `alloc` crate requires a global allocator:
 
 ```toml
-jpegblocks = { version = "0.1", features = ["alloc"] }
+jpegblocks = { git = "https://github.com/hammer90/jpegblocks", features = ["alloc"] }
 ```
 
 A failed allocation is reported as `Error::OutOfMemory` by `with_lookup` instead of aborting.
@@ -105,9 +105,9 @@ The `throughput` example compares all of them on the machine it runs on:
 cargo run --release --example throughput --features alloc
 ```
 
-On a desktop x86 CPU the lookup tables speed up a 640x480 image with plenty of detail by about
-30% for `Blocks` and 35% for `DctMcus`, both lookups alike. The gain on an ESP32 is not measured
-yet.
+On a desktop x86 CPU the lookup tables speed up a 640x480 image with plenty of detail by roughly
+20% for `Blocks` and 25-30% for `DctMcus`, both lookups alike. The gain on an ESP32 is not
+measured yet.
 
 ## Supported images
 

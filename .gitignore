@@ -24,8 +24,6 @@ rustc-ice-*.txt
 #.idea/
 
 Cargo.lock
-assets/*
-!assets/.gitkeep
 
 # Added by cargo
 

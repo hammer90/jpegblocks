@@ -9,7 +9,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Commands
 
 ```sh
-cargo test                       # all integration tests + doctest
+cargo test                       # unit tests, integration tests and doctests
 cargo test --test errors         # one test file (decode | errors | ycbcr | dct | lookup)
 cargo test decodes_uniform       # tests whose name contains the filter
 cargo clippy --all-targets
@@ -38,4 +38,4 @@ The lookup type parameter `L` is threaded through `Tables<L>`, `Header<L>` and `
 
 ## Tests
 
-Test JPEGs are generated at test time, nothing is checked in (`assets/` is empty). `tests/common/mod.rs` provides `encode_esp32_like` (4:2:2 via `jpeg-encoder`), `gradient`, `decode_blocks`/`decode_ycbcr_blocks`/`decode_dct_mcus`, `rgb_to_ycbcr` (float JFIF reference), `assemble` (blocks → image), `difference`, `noisy` (gradient plus noise, for many long Huffman codes) and `split_segments`/`join_segments` for crafting malformed files. `tests/lookup.rs` checks that all lookups yield identical items and errors for valid, truncated and corrupt files. The `image` crate is the reference decoder and also produces 4:4:4 JPEGs that must be rejected.
+Test JPEGs are generated at test time, nothing is checked in. `tests/common/mod.rs` provides `encode_esp32_like` (4:2:2 via `jpeg-encoder`), `gradient`, `decode_blocks`/`decode_ycbcr_blocks`/`decode_dct_mcus`, `rgb_to_ycbcr` (float JFIF reference), `assemble` (blocks → image), `difference`, `noisy` (gradient plus noise, for many long Huffman codes) and `split_segments`/`join_segments` for crafting malformed files. `tests/lookup.rs` checks that all lookups yield identical items and errors for valid, truncated and corrupt files. The `image` crate is the reference decoder and also produces 4:4:4 JPEGs that must be rejected.
