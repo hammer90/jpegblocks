@@ -1,5 +1,7 @@
 # jpegblocks
 
+[![CI](https://github.com/hammer90/jpegblocks/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/hammer90/jpegblocks/actions/workflows/ci.yml)
+
 Streaming `no_std` JPEG decoder for low powered devices like the ESP32.
 It yields the 8x8 pixel blocks of an image one after another as RGB, without decoding the whole
 image into memory and without any heap allocation. The blocks are also available as YCbCr, or,

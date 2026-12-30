@@ -17,6 +17,8 @@ cargo test --features alloc                # also covers HeapLookup (run clippy 
 cargo run --release --example throughput --features alloc   # time per image for every lookup
 ```
 
+CI (`.github/workflows/ci.yml`) runs clippy and the tests with and without `alloc`, `cargo fmt --check`, `cargo doc`, and builds the library for `riscv32imc-unknown-none-elf` to prove it is `no_std`. Warnings are errors there.
+
 Edition 2024 with recent std APIs (`let` chains, `is_multiple_of`), so a current stable toolchain is required. There are no runtime dependencies; keep it that way. The only cargo feature, `alloc`, links the `alloc` crate (which requires a global allocator) for `HeapLookup`, whose allocation is fallible (`Vec::try_reserve_exact`) and mapped to `Error::OutOfMemory`.
 
 ## Supported input (everything else must return an `Error`, never panic)

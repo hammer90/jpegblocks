@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+  RUSTDOCFLAGS: -D warnings
+
+jobs:
+  test:
+    name: Test (${{ matrix.features || 'default features' }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        features: ["", "--features alloc"]
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
+      - run: cargo clippy --all-targets ${{ matrix.features }}
+      - run: cargo test ${{ matrix.features }}
+
+  format-and-docs:
+    name: Format and docs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal --component rustfmt && rustup default stable
+      - run: cargo fmt --check
+      - run: cargo doc --no-deps --all-features
+
+  # The tests link std, only a target without it proves that the library is no_std.
+  no-std:
+    name: Build for ESP32-C3 (no_std)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal --target riscv32imc-unknown-none-elf && rustup default stable
+      - run: cargo build --lib --target riscv32imc-unknown-none-elf
+      - run: cargo build --lib --target riscv32imc-unknown-none-elf --features alloc
